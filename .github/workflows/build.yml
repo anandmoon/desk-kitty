@@ -1,0 +1,56 @@
+# Builds the Windows installer (and a macOS DMG) in the cloud.
+# - Run it by hand from the Actions tab ("Run workflow") -> installers appear under the run's Artifacts.
+# - Push a version tag (git tag v1.1.0 && git push origin v1.1.0) -> the Windows installer is also
+#   attached to the GitHub Release for that tag.
+name: Build Desk Kitty
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write          # needed to attach files to a release
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Build app
+        run: pyinstaller desk_kitty.spec --noconfirm
+      - name: Build installer
+        run: |
+          choco install innosetup -y --no-progress
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" packaging\windows\DeskKitty.iss
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Desk-Kitty-Windows
+          path: dist/Desk-Kitty-Setup-*.exe
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "Desk Kitty ${GITHUB_REF_NAME#v}" --notes ""
+          gh release upload "$GITHUB_REF_NAME" dist/Desk-Kitty-Setup-*.exe --clobber
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements.txt
+      - run: ./build_mac.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Desk-Kitty-macOS
+          path: dist/Desk-Kitty-*.dmg
